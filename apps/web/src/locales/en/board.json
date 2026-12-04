@@ -1,0 +1,148 @@
+{
+  "loading": "Loading the board…",
+  "loadError": "The board could not be loaded.",
+  "noProjectTitle": "No project selected",
+  "noProjectBody": "Open a project from Projects to view its board.",
+  "noListsTitle": "No columns yet",
+  "noListsBody": "This project does not have any board columns yet.",
+  "emptyColumn": "No tasks in this column.",
+  "loadMore": "Load more ({{remaining}} remaining)",
+  "loadMorePending": "Loading…",
+  "addTask": "Add task",
+  "addTaskPlaceholder": "Task title",
+  "addTaskSubmit": "Add",
+  "addTaskCancel": "Cancel",
+  "addList": "+ Add column",
+  "addListPlaceholder": "Column name",
+  "addListSubmit": "Add",
+  "addListCancel": "Cancel",
+  "renameListPlaceholder": "Column name",
+  "renameListSave": "Save",
+  "completionColumn": {
+    "label": "Completion column",
+    "hint": "Tasks here count as done and are not overdue. Only one column per project.",
+    "badge": "Done"
+  },
+  "listActions": {
+    "menu": "Column actions",
+    "drag": "Drag to reorder column",
+    "rename": "Rename column",
+    "renameHint": "Click to rename this column (applies across all task lists)",
+    "delete": "Delete column",
+    "deleteConfirm": "Delete “{{name}}”? Columns with tasks cannot be deleted.",
+    "deleteLastBlocked": "You cannot delete the only remaining column.",
+    "deleteCancel": "Cancel",
+    "deleteConfirmAction": "Delete"
+  },
+  "priority": {
+    "none": "No priority",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent"
+  },
+  "unassigned": "Unassigned",
+  "dueDate": "Due {{date}}",
+  "startDate": "Start {{date}}",
+  "dateRange": "{{start}} – {{due}}",
+  "taskNumber": "#{{number}}",
+  "subtaskOf": "Subtask of: {{title}}",
+  "loggedTime": "{{duration}}",
+  "commentCount": "{{count}}",
+  "card": {
+    "taskId": "Task ID",
+    "startDate": "Start date",
+    "dueDate": "Due date",
+    "assignees": "Assignees",
+    "loggedTime": "Logged time"
+  },
+  "taskActions": {
+    "menu": "Task actions",
+    "view": "View",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteConfirm": "Delete “{{title}}”? This cannot be undone."
+  },
+  "errors": {
+    "moveFailed": "Couldn't move that task. Try again.",
+    "moveForbidden": "You can view this board, but you cannot move tasks.",
+    "createFailed": "Couldn't add that task. Try again.",
+    "deleteFailed": "Couldn't delete that task. Try again.",
+    "deleteForbidden": "You do not have permission to delete tasks.",
+    "listCreateFailed": "Couldn't add that column. Try again.",
+    "listRenameFailed": "Couldn't rename that column. Try again.",
+    "listDeleteFailed": "Couldn't delete that column. Try again.",
+    "listReorderFailed": "Couldn't reorder columns. Try again.",
+    "listNotEmptyHint": "Move or delete the tasks in this column first.",
+    "taskListCreateFailed": "Couldn't add that task list. Try again.",
+    "taskListRenameFailed": "Couldn't rename that task list. Try again.",
+    "taskListDeleteFailed": "Couldn't delete that task list. Try again.",
+    "taskListReorderFailed": "Couldn't reorder task lists. Try again."
+  },
+  "taskLists": {
+    "title": "Task lists",
+    "all": "All",
+    "loading": "Loading…",
+    "loadError": "Couldn't load task lists.",
+    "add": "+ Add task list",
+    "addPlaceholder": "Task list name",
+    "addSubmit": "Add",
+    "addCancel": "Cancel",
+    "rename": "Rename",
+    "renamePlaceholder": "Task list name",
+    "menu": "Task list actions",
+    "drag": "Drag to reorder task list",
+    "delete": "Delete task list",
+    "deleteConfirm": "Delete “{{name}}”? Task lists with tasks cannot be deleted.",
+    "deleteLastBlocked": "You cannot delete the only remaining task list.",
+    "deleteCancel": "Cancel",
+    "deleteConfirmAction": "Delete"
+  },
+  "table": {
+    "loading": "Loading the table…",
+    "loadError": "The table could not be loaded.",
+    "empty": "No tasks in this project yet.",
+    "noMatches": "No tasks match these filters.",
+    "expand": "Expand subtasks",
+    "collapse": "Collapse subtasks",
+    "columns": {
+      "title": "Title",
+      "assignee": "Assignee",
+      "dueDate": "Due date",
+      "priority": "Priority",
+      "status": "Status",
+      "loggedTime": "Logged time",
+      "labels": "Labels",
+      "actions": "Actions"
+    },
+    "filters": {
+      "status": "Status",
+      "assignee": "Assignee",
+      "priority": "Priority",
+      "due": "Due date",
+      "all": "All",
+      "clearAll": "Clear all filters"
+    },
+    "due": {
+      "overdue": "Overdue",
+      "hasDate": "Has due date",
+      "none": "No due date"
+    },
+    "sort": {
+      "asc": "Sorted ascending",
+      "desc": "Sorted descending",
+      "none": "Not sorted"
+    },
+    "paginationShowing": "Showing {{from}}–{{to}} of {{total}}",
+    "paginationPrevious": "Previous",
+    "paginationNext": "Next",
+    "openTask": "Open {{title}}"
+  },
+  "gantt": {
+    "title": "Gantt",
+    "loading": "Loading the Gantt chart…",
+    "loadError": "The Gantt chart could not be loaded.",
+    "editHint": "Drag bars to reschedule. Link tasks to create finish-to-start dependencies.",
+    "readonlyHint": "You can view the schedule and dependencies. Editing is available to members and above."
+  }
+}

@@ -1,0 +1,836 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Project discussions
+  version: 0.9.0
+  description: |
+    Topics + plain-text messages, cursor pagination, create-only SSE.
+    Project-scoped categories, title/category PATCH, archive/trash/restore.
+    Optional mentionUserIds on message create -> in-app mention + discussion_notify email/SSE.
+    discussion_subscribers, subscribe/unsubscribe self, recipient union M∪S,
+    discussion_message notification type (subscription), mention wins on overlap.
+    updatedAt = last new message only (never bumped by title/lifecycle/category).
+    discussion_message_added remains page-sync only (not the notification bell).
+    Visibility public|private. Private topics use explicit participants.
+    Admin|manager can read and moderate without a participant row. Hidden topics are 404.
+    Private page-sync is one discussion_message_added per recipientUserId.
+    Notification fan-out stays R = mentions ∪ subscribers and is a separate recipient set.
+    One-level threads. Every message carries parentMessageId (null = top-level).
+    GET /messages lists top-level messages only, each with replyCount. Replies live under
+    /messages/{messageId}/replies with the same topic gates, mention rules, fan-out and
+    page sync as a top-level post; discussion_message_added carries parentMessageId for
+    replies. Reply-to-reply is DISCUSSION_REPLY_NESTING (400). Deleting a top-level message
+    hard-deletes its replies. messageCount counts replies. No new notification type.
+    Reactions. Every message (top-level and reply) carries
+    reactions: [{ type, count, reactedByMe }] in fixed type order, types with count 0 omitted.
+    Types are stable keys: thumbs_up, heart, laugh, celebrate, eyes, check.
+    PUT/DELETE /messages/{messageId}/reactions/{type} are idempotent, take no body, and
+    return { messageId, reactions }. Same topic gates as posting (private 404, archived/trashed
+    409). No notification, no realtime event, no discussion.updated_at bump. Audit rows only
+    when a reaction row is actually added or removed. Deleting a message removes its reactions.
+    Message attachments (PNG, JPEG, WebP, GIF, PDF; 25 MiB each; max 10 per message).
+    Upload is presigned and direct to object storage: POST /attachments/uploads returns
+    { attachmentId, uploadUrl, requiredHeaders, expiresAt } (never the storage key), the browser
+    PUTs the file, then POST /attachments verifies size + magic bytes and records a draft
+    (messageId null) owned by the uploader. Message create, reply and edit accept attachmentIds
+    (the caller's own drafts in the same topic) and link them in the same transaction.
+    body may be empty only when at least one attachment is linked; an edit that leaves no text
+    and no files is DISCUSSION_MESSAGE_EMPTY (409). Every message carries attachments (metadata
+    only). Read URLs are short-lived presigned GETs from /attachments/urls (batch) or
+    /attachments/{attachmentId}/download; drafts never get a URL. Same topic gates as messages
+    (private 404, archived/trashed writes 409). Deleting a message removes its and its replies'
+    attachments; storage objects are removed after commit (best effort, logged on failure).
+    No new realtime event and no notification change.
+    GET /attachments/{attachmentId}/download?disposition=attachment returns a presigned
+    URL that downloads under the original filename. Default (inline) behavior is unchanged.
+    No other API change; preview, lightbox and drag-and-drop are client-side only.
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussion-categories:
+    get:
+      summary: List discussion categories (position ASC)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+      responses:
+        "200":
+          description: "{ categories }"
+        "404":
+          description: PROJECT_NOT_FOUND
+    post:
+      summary: Create category (admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                color: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+      responses:
+        "201":
+          description: Created
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND
+        "409":
+          description: DISCUSSION_CATEGORY_EXISTS
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussion-categories/{categoryId}:
+    patch:
+      summary: Update category name/color/position (admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/categoryId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                color: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+                position: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Updated
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_CATEGORY_NOT_FOUND
+        "409":
+          description: DISCUSSION_CATEGORY_EXISTS
+    delete:
+      summary: Delete category; topics SET NULL (admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/categoryId"
+      responses:
+        "200":
+          description: Deleted
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_CATEGORY_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions:
+    get:
+      summary: List discussion topics (updated_at DESC; cursor pagination)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: lifecycle
+          schema: { type: string, enum: [active, archived, trashed], default: active }
+        - in: query
+          name: categoryId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: uncategorized
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: "{ discussions, nextCursor }; default lifecycle=active excludes archived/trashed"
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_CATEGORY_NOT_FOUND
+    post:
+      summary: Create a discussion topic (admin|manager|member|client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                categoryId: { type: string, format: uuid, nullable: true }
+                visibility: { type: string, enum: [public, private], default: public }
+                participantUserIds:
+                  type: array
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Created topic
+        "403":
+          description: AUTH_FORBIDDEN
+        "400":
+          description: DISCUSSION_PARTICIPANT_INVALID or DISCUSSION_PARTICIPANT_LIMIT
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_CATEGORY_NOT_FOUND
+        "409":
+          description: DISCUSSION_NOT_PRIVATE
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}:
+    get:
+      summary: Get a discussion topic
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: Topic (includes category, archivedAt, deletedAt)
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND (trashed hidden from member/client)
+    patch:
+      summary: Patch title and/or categoryId (creator OR admin|manager for title; writers may set category)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                categoryId: { type: string, format: uuid, nullable: true }
+                visibility: { type: string, enum: [public, private] }
+                participantUserIds:
+                  type: array
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated (does not bump updatedAt)
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND or DISCUSSION_CATEGORY_NOT_FOUND
+        "409":
+          description: DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/archive:
+    post:
+      summary: Archive topic (admin|manager); readable, no new messages
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: Archived
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/unarchive:
+    post:
+      summary: Unarchive topic (admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: Unarchived
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_TRASHED or DISCUSSION_NOT_ARCHIVED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/trash:
+    post:
+      summary: Soft-trash topic (admin|manager); clears archivedAt
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: Trashed
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/restore:
+    post:
+      summary: Restore trashed topic to Active (admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: Restored to active
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_NOT_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/messages:
+    get:
+      summary: List top-level messages (newest page first; response chronological; Load more = older)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: "{ messages, nextCursor } - replies excluded; each message has parentMessageId: null, replyCount and reactions"
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND
+    post:
+      summary: Post a plain-text message; optional mentionUserIds; fan-out R=M∪S via discussion_notify
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+                  maxLength: 10000
+                  description: Trimmed. May be empty only when attachmentIds is non-empty.
+                mentionUserIds:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                  description: Project-visible active user IDs to notify (mention). Author excluded server-side. Mention wins over subscription.
+                attachmentIds:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, format: uuid }
+                  description: The caller's own draft attachments in this topic.
+      responses:
+        "201":
+          description: Created; discussion_message_added + discussion_notify per recipient (mention or discussion_message)
+        "400":
+          description: VALIDATION_ERROR, DISCUSSION_MENTION_INVALID or DISCUSSION_ATTACHMENT_INVALID
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/messages/{messageId}:
+    patch:
+      summary: Edit a message (author, or org admin/manager); no realtime event
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000, description: Trimmed; may be empty if files remain. }
+                attachmentIds:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, format: uuid }
+                  description: Author only. The author's own drafts in this topic to add.
+                removeAttachmentIds:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, format: uuid }
+                  description: Author only. Files currently on this message to remove.
+      responses:
+        "200":
+          description: Updated (does not bump discussion.updated_at)
+        "400":
+          description: DISCUSSION_ATTACHMENT_INVALID or DISCUSSION_ATTACHMENT_LIMIT (more than 10 files)
+        "403":
+          description: AUTH_FORBIDDEN (including a non-author changing attachments)
+        "404":
+          description: DISCUSSION_MESSAGE_NOT_FOUND
+        "409":
+          description: DISCUSSION_MESSAGE_EMPTY, DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+    delete:
+      summary: Delete a message (author, or org admin/manager); no realtime event
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+      responses:
+        "200":
+          description: Deleted (does not bump discussion.updated_at). Deleting a top-level message also hard-deletes its replies. Attachments on the message and its replies are removed with it.
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_MESSAGE_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/messages/{messageId}/replies:
+    get:
+      summary: List replies to a top-level message (newest page first; response chronological; Load more = older)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: "{ messages, nextCursor } - each reply has parentMessageId set, reactions, and no replyCount"
+        "400":
+          description: DISCUSSION_REPLY_NESTING (messageId is itself a reply)
+        "404":
+          description: PROJECT_NOT_FOUND, DISCUSSION_NOT_FOUND or DISCUSSION_MESSAGE_NOT_FOUND
+    post:
+      summary: Reply to a top-level message; same body, mention rules and fan-out as POST /messages
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: { type: string, maxLength: 10000, description: May be empty only with attachmentIds. }
+                mentionUserIds:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                attachmentIds:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Created; bumps discussion.updated_at; discussion_message_added (with parentMessageId) + discussion_notify per recipient
+        "400":
+          description: VALIDATION_ERROR, DISCUSSION_REPLY_NESTING, DISCUSSION_MENTION_INVALID or DISCUSSION_ATTACHMENT_INVALID
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND, DISCUSSION_NOT_FOUND or DISCUSSION_MESSAGE_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/messages/{messageId}/reactions/{type}:
+    put:
+      summary: Add the caller's reaction of this type (idempotent; no body)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+        - $ref: "#/components/parameters/reactionType"
+      responses:
+        "200":
+          description: Updated summary. Repeating the call leaves one row and writes no audit.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReactionSummaryEnvelope" }
+        "400":
+          description: VALIDATION_ERROR (unknown type)
+        "403":
+          description: AUTH_FORBIDDEN (including cross-org)
+        "404":
+          description: PROJECT_NOT_FOUND, DISCUSSION_NOT_FOUND or DISCUSSION_MESSAGE_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+    delete:
+      summary: Remove the caller's reaction of this type (idempotent; no body)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/messageId"
+        - $ref: "#/components/parameters/reactionType"
+      responses:
+        "200":
+          description: Updated summary. Removing an absent reaction succeeds and writes no audit.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReactionSummaryEnvelope" }
+        "400":
+          description: VALIDATION_ERROR (unknown type)
+        "403":
+          description: AUTH_FORBIDDEN (including cross-org)
+        "404":
+          description: PROJECT_NOT_FOUND, DISCUSSION_NOT_FOUND or DISCUSSION_MESSAGE_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/uploads:
+    post:
+      summary: Start a presigned direct upload (posting gates; any write role incl. client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttachmentDeclaration" }
+      responses:
+        "201":
+          description: "{ attachmentId, uploadUrl, requiredHeaders, expiresAt } - PUT the file to uploadUrl with requiredHeaders. The storage key is never returned."
+        "400":
+          description: VALIDATION_ERROR (type outside allow-list, byteSize over 25 MiB)
+        "403":
+          description: AUTH_FORBIDDEN (including cross-org)
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND (incl. private non-participant)
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments:
+    post:
+      summary: Complete an upload - verifies size and magic bytes, records a draft owned by the caller (idempotent)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/AttachmentDeclaration"
+                - type: object
+                  required: [attachmentId]
+                  properties:
+                    attachmentId: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Draft attachment metadata (messageId null)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscussionAttachment" }
+        "400":
+          description: ATTACHMENT_UPLOAD_INCOMPLETE or ATTACHMENT_TYPE_MISMATCH (size or content differs from declaration)
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND or DISCUSSION_ATTACHMENT_NOT_FOUND (id completed by another user)
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/urls:
+    get:
+      summary: Short-lived read URLs for linked attachments in this topic (batch; drafts and unknown ids omitted)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - in: query
+          name: ids
+          required: true
+          description: Comma-separated attachment ids (1–50)
+          schema: { type: string }
+      responses:
+        "200":
+          description: "{ urls: [{ id, url, expiresAt }] }"
+        "403":
+          description: AUTH_FORBIDDEN (including cross-org)
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND (incl. private non-participant; trashed for non-moderators)
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/download:
+    get:
+      summary: Short-lived read URL for one linked attachment
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/attachmentId"
+        - name: disposition
+          in: query
+          required: false
+          description: >
+            inline (default) - storage serves the file with no disposition override, so the
+            browser displays it. attachment - the presigned URL carries a signed
+            Content-Disposition: attachment override with the original filename, so the
+            browser saves it. Any other value or extra query parameter is VALIDATION_ERROR.
+          schema:
+            type: string
+            enum: [inline, attachment]
+      responses:
+        "200":
+          description: "{ id, downloadUrl, expiresAt }"
+        "400":
+          description: VALIDATION_ERROR (unknown disposition or query parameter)
+        "403":
+          description: AUTH_FORBIDDEN (including cross-org)
+        "404":
+          description: DISCUSSION_NOT_FOUND or DISCUSSION_ATTACHMENT_NOT_FOUND (incl. drafts)
+    delete:
+      summary: Delete an attachment - draft by its uploader; posted by the message author or admin/manager
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: "{ id } - row removed, then the storage object (best effort)"
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND or DISCUSSION_ATTACHMENT_NOT_FOUND (incl. another user's draft)
+        "409":
+          description: DISCUSSION_MESSAGE_EMPTY (last file of a message with no text), DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/subscribers:
+    get:
+      summary: List active project-visible subscribers (historical rows retained in DB)
+      description: >
+        Returns subscribers who are active, not soft-deleted, and currently visible
+        in the project (same eligibility as fan-out / mentions). `subscribed` reflects
+        whether the caller has a DB subscription row.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: "{ subscribed, subscribers }"
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/subscribers/me:
+    post:
+      summary: Subscribe self (Active topics only; self only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: "{ subscribed: true }"
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED
+    delete:
+      summary: Unsubscribe self (Active/Archived; moderators also on Trashed)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: "{ subscribed: false }"
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or DISCUSSION_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/participants:
+    get:
+      summary: List eligible participants of a private topic
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      responses:
+        "200":
+          description: "{ participants } active, non-deleted, project-visible only"
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_NOT_PRIVATE
+    post:
+      summary: Add participants (creator or admin|manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated topic
+        "400":
+          description: DISCUSSION_PARTICIPANT_INVALID or DISCUSSION_PARTICIPANT_LIMIT
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_NOT_PRIVATE
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/participants/{userId}:
+    delete:
+      summary: Remove a participant; creator cannot be removed
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: Updated topic
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: DISCUSSION_NOT_FOUND
+        "409":
+          description: DISCUSSION_PARTICIPANT_REQUIRED or DISCUSSION_NOT_PRIVATE
+components:
+  parameters:
+    orgId:
+      in: path
+      name: orgId
+      required: true
+      schema: { type: string, format: uuid }
+    projectId:
+      in: path
+      name: projectId
+      required: true
+      schema: { type: string, format: uuid }
+    discussionId:
+      in: path
+      name: discussionId
+      required: true
+      schema: { type: string, format: uuid }
+    categoryId:
+      in: path
+      name: categoryId
+      required: true
+      schema: { type: string, format: uuid }
+    messageId:
+      in: path
+      name: messageId
+      required: true
+      schema: { type: string, format: uuid }
+    userId:
+      in: path
+      name: userId
+      required: true
+      schema: { type: string, format: uuid }
+    reactionType:
+      in: path
+      name: type
+      required: true
+      schema: { $ref: "#/components/schemas/ReactionType" }
+    attachmentId:
+      in: path
+      name: attachmentId
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    AttachmentDeclaration:
+      type: object
+      required: [filename, contentType, byteSize]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        contentType:
+          type: string
+          enum: [image/png, image/jpeg, image/webp, image/gif, application/pdf]
+        byteSize: { type: integer, minimum: 1, maximum: 26214400 }
+    DiscussionAttachment:
+      type: object
+      description: Metadata only - no storage key, no URL.
+      required: [id, discussionId, messageId, uploadedByUserId, originalFilename, contentType, byteSize, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        discussionId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid, nullable: true }
+        uploadedByUserId: { type: string, format: uuid }
+        originalFilename: { type: string }
+        contentType: { type: string }
+        byteSize: { type: integer }
+        createdAt: { type: string, format: date-time }
+    ReactionType:
+      type: string
+      enum: [thumbs_up, heart, laugh, celebrate, eyes, check]
+    ReactionSummary:
+      type: object
+      required: [type, count, reactedByMe]
+      properties:
+        type: { $ref: "#/components/schemas/ReactionType" }
+        count: { type: integer, minimum: 1 }
+        reactedByMe: { type: boolean }
+    ReactionSummaryEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        error: { nullable: true }
+        data:
+          type: object
+          required: [messageId, reactions]
+          properties:
+            messageId: { type: string, format: uuid }
+            reactions:
+              type: array
+              items: { $ref: "#/components/schemas/ReactionSummary" }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

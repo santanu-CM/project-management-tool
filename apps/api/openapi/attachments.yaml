@@ -1,0 +1,173 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Task attachments
+  version: 0.2.0
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments:
+    get:
+      summary: List Files-section attachments (comment_id IS NULL only; no r2Key or download URL)
+      description: >
+        Returns direct task uploads only. Comment-linked attachments are omitted -
+        they appear on GET comments instead.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Attachments for the task
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+    post:
+      summary: Complete an upload after the client PUTs to the presigned URL (admin, manager, member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attachmentId, filename, contentType, byteSize]
+              properties:
+                attachmentId: { type: string, format: uuid }
+                filename: { type: string }
+                contentType: { type: string, enum: [image/png, image/jpeg, image/webp, image/gif, application/pdf] }
+                byteSize: { type: integer, maximum: 26214400 }
+                purpose:
+                  type: string
+                  enum: [files]
+                  description: >
+                    Set by the Task Files section. Clients get 403 AUTH_FORBIDDEN.
+                    When a new row is created, publishes `proof_file_uploaded`
+                    (IDs only; idempotent re-completes publish nothing). Omit for
+                    comment uploads.
+
+                    The value is stored on the row as `kind` and never changes:
+                    `purpose: files` creates `kind: file` (listed in Files,
+                    proofable); omitting it creates `kind: comment`, which is
+                    never listed in Files and never proofable - whether it is
+                    linked to a comment, still a draft, or its comment was deleted.
+      responses:
+        "201":
+          description: Created (version=1, approvalStatus=pending)
+        "400":
+          description: ATTACHMENT_UPLOAD_INCOMPLETE or ATTACHMENT_TYPE_MISMATCH
+        "403":
+          description: AUTH_FORBIDDEN (including client with purpose=files)
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/uploads:
+    post:
+      summary: Initiate a presigned PUT (admin, manager, member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, contentType, byteSize]
+              properties:
+                filename: { type: string }
+                contentType: { type: string, enum: [image/png, image/jpeg, image/webp, image/gif, application/pdf] }
+                byteSize: { type: integer, maximum: 26214400 }
+      responses:
+        "201":
+          description: attachmentId, key, uploadUrl, requiredHeaders, expiresAt
+        "403":
+          description: AUTH_FORBIDDEN
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/download:
+    get:
+      summary: Short-lived presigned GET (project readers, including client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: attachmentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: downloadUrl and expiresAt
+        "404":
+          description: ATTACHMENT_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}:
+    delete:
+      summary: Delete attachment (member+ any; client only own comment attachments)
+      description: >
+        admin|manager|member may delete any task attachment (Files section).
+        client may delete only attachments linked to a comment they authored
+        (same rule as comment edit/delete), or their own comment upload that is
+        not linked yet (a draft). Files-section rows (`kind: file`) stay forbidden
+        for clients. Deleting a `kind: file` row removes its whole proof version
+        family; deleting a `kind: comment` row removes only that row.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: attachmentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: ATTACHMENT_NOT_FOUND

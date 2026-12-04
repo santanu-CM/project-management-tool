@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Discussion proofing
+  version: 0.1.0
+  description: >
+    Versioned proofing on linked discussion message attachments (images/PDF).
+    Visibility follows discussions (private non-participant -> DISCUSSION_NOT_FOUND).
+    Writes require writable topic (not archived/trashed). Drafts and non-proofable
+    types -> DISCUSSION_PROOF_NOT_SUPPORTED. Realtime: discussion_proof_annotation_changed,
+    discussion_proof_file_uploaded (IDs only).
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/proof:
+    get:
+      summary: Proof metadata, view URL, versions, permissions
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/discussionId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: Proof payload (same shape as task proofing; attachment carries discussionId)
+        "400":
+          description: DISCUSSION_PROOF_NOT_SUPPORTED
+        "404":
+          description: DISCUSSION_NOT_FOUND or DISCUSSION_ATTACHMENT_NOT_FOUND
+        "409":
+          description: DISCUSSION_ARCHIVED or DISCUSSION_TRASHED on writes
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/annotations:
+    get:
+      summary: List annotations (cursor by number)
+      security: [{ bearerAuth: [] }]
+    post:
+      summary: Create pin/rect annotation (30/min per route)
+      security: [{ bearerAuth: [] }]
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/annotations/{annotationId}:
+    patch:
+      summary: Edit body or resolve/reopen
+      security: [{ bearerAuth: [] }]
+    delete:
+      summary: Delete annotation
+      security: [{ bearerAuth: [] }]
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/approval:
+    put:
+      summary: Approve or reject latest pending version
+      security: [{ bearerAuth: [] }]
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/versions/uploads:
+    post:
+      summary: Presign upload for new proof version
+      security: [{ bearerAuth: [] }]
+  /api/v1/orgs/{orgId}/projects/{projectId}/discussions/{discussionId}/attachments/{attachmentId}/versions:
+    post:
+      summary: Complete new proof version after PUT to storage
+      security: [{ bearerAuth: [] }]
+components:
+  parameters:
+    orgId:
+      in: path
+      name: orgId
+      required: true
+      schema: { type: string, format: uuid }
+    projectId:
+      in: path
+      name: projectId
+      required: true
+      schema: { type: string, format: uuid }
+    discussionId:
+      in: path
+      name: discussionId
+      required: true
+      schema: { type: string, format: uuid }
+    attachmentId:
+      in: path
+      name: attachmentId
+      required: true
+      schema: { type: string, format: uuid }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

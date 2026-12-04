@@ -1,0 +1,314 @@
+# CodersMind PM Tool - local development
+#
+# Default `docker compose up -d` starts Postgres, Redis, Mailpit, and MinIO.
+# Application, Go, reverse-proxy, PgBouncer, and observability services are
+# Compose profiles and will be filled in as those modules are built.
+#
+# TZ=UTC is set on every container .
+# Postgres is published on host 5433 (container 5432) to avoid Windows postgresql-x64-18.
+# Redis is published on host 6380 (container 6379) to avoid Windows/WSL Redis on 6379.
+#
+# TODO: set resource limits (mem_limit / cpus) so the observability stack
+# does not starve Postgres.
+
+name: codersmind-pm-tool
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cm-pm-postgres
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      PGTZ: UTC
+      POSTGRES_USER: ${POSTGRES_USER:-pmtool}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pmtool}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pmtool} -d ${POSTGRES_DB:-pmtool}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pm-tool
+
+  redis:
+    image: redis:7-alpine
+    container_name: cm-pm-redis
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - pm-tool
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: cm-pm-mailpit
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+    networks:
+      - pm-tool
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: cm-pm-minio
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pmtool}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      # Comma-separated dev app origins (GET/HEAD presigned URLs from the browser).
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:5173,http://127.0.0.1:5173}
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      # curl /minio/health/live - same check MinIO's image uses. `mc ready local`
+      # is flaky here because the server container has no `local` mc alias.
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - pm-tool
+
+  minio-init:
+    image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: cm-pm-minio-init
+    restart: "no"
+    environment:
+      TZ: UTC
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pmtool}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      R2_BUCKET: ${R2_BUCKET:-pm-tool-dev}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$R2_BUCKET"
+        # Bucket CORS via XML (mc cors set) - optional; see infra/local/minio-cors.xml.
+        # MinIO RELEASE.2025-04 server CORS uses MINIO_API_CORS_ALLOW_ORIGIN above.
+        mc cors set "local/$$R2_BUCKET" /cors/minio-cors.xml 2>/dev/null || echo "note: bucket cors skipped (server-level CORS active)"
+    volumes:
+      - ./infra/local/minio-cors.xml:/cors/minio-cors.xml:ro
+    networks:
+      - pm-tool
+
+  # --- Application services (not built yet) ---
+  # docker compose --profile api up -d
+  api:
+    profiles: ["api"]
+    image: codersmind/pm-tool-api:local
+    # build: ./apps/api
+    container_name: cm-pm-api
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pm-tool
+
+  # docker compose --profile go up -d --build notification-service
+  notification-service:
+    profiles: ["go"]
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    image: codersmind/pm-tool-notification:local
+    container_name: cm-pm-notification
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      REDIS_URL: redis://redis:6379
+      EVENT_STREAM: pm.events
+      NOTIFICATION_GROUP: notification-service
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: ${SMTP_FROM:-noreply@localhost}
+      # Real SMTP (e.g. Google Workspace): set SMTP_HOST/PORT, SMTP_TLS=starttls
+      # (587) or implicit (465), and SMTP_USERNAME/SMTP_PASSWORD. Mailpit needs none.
+      SMTP_TLS: ${SMTP_TLS:-none}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
+      SMTP_DAILY_LIMIT: ${SMTP_DAILY_LIMIT:-1800}
+      # Password-reset and invite emails may still be sent this many times after
+      # the soft limit. Keep limit + reserve under the provider's daily cap.
+      SMTP_DAILY_AUTH_RESERVE: ${SMTP_DAILY_AUTH_RESERVE:-150}
+      NOTIFICATION_METRICS_PORT: 8081
+    ports:
+      - "${NOTIFICATION_METRICS_PORT:-8081}:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    networks:
+      - pm-tool
+
+  job-service:
+    profiles: ["go"]
+    build:
+      context: .
+      dockerfile: services/job-service/Dockerfile
+    image: codersmind/pm-tool-job:local
+    container_name: cm-pm-job
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      REDIS_URL: redis://redis:6379
+      EVENT_STREAM: pm.events
+      DATABASE_URL: postgres://${POSTGRES_USER:-pmtool}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pmtool}
+      JOB_METRICS_PORT: 8082
+      JOB_CRON_SPEC: "*/15 * * * *"
+      JOB_RUN_ON_START: "true"
+    ports:
+      - "${JOB_METRICS_PORT:-8082}:8082"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - pm-tool
+
+  # docker compose --profile go up -d --build realtime-service
+  realtime-service:
+    profiles: ["go"]
+    build:
+      context: .
+      dockerfile: services/realtime-service/Dockerfile
+    image: codersmind/pm-tool-realtime:local
+    container_name: cm-pm-realtime
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      REDIS_URL: redis://redis:6379
+      EVENT_STREAM: pm.events
+      REALTIME_GROUP: realtime-service
+      JWT_SECRET: ${JWT_SECRET:-replace-me-before-running-api}
+      # Read-only: project membership checks for project-scoped event delivery.
+      DATABASE_URL: postgres://${POSTGRES_USER:-pmtool}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pmtool}
+      REALTIME_MEMBERSHIP_TTL: ${REALTIME_MEMBERSHIP_TTL:-30s}
+      # Set APP_ENV=production on the VPS: the placeholder secret is then rejected.
+      APP_ENV: ${APP_ENV:-development}
+      NEVER_BROADCAST_FILE: /app/never-broadcast.json
+      REALTIME_METRICS_PORT: "8083"
+    ports:
+      - "${REALTIME_METRICS_PORT:-8083}:8083"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - pm-tool
+
+  # docker compose --profile web up -d
+  web:
+    profiles: ["web"]
+    image: nginx:1.27-alpine
+    container_name: cm-pm-web
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    # volumes:
+    #   - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - pm-tool
+
+  # docker compose --profile pgbouncer up -d  (not enabled yet)
+  pgbouncer:
+    profiles: ["pgbouncer"]
+    image: edoburu/pgbouncer:latest
+    container_name: cm-pm-pgbouncer
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://${POSTGRES_USER:-pmtool}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pmtool}
+      POOL_MODE: transaction
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - pm-tool
+
+  # docker compose --profile observability up -d  (configs not added yet)
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:latest
+    container_name: cm-pm-prometheus
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    networks:
+      - pm-tool
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:latest
+    container_name: cm-pm-grafana
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    networks:
+      - pm-tool
+
+  loki:
+    profiles: ["observability"]
+    image: grafana/loki:latest
+    container_name: cm-pm-loki
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    networks:
+      - pm-tool
+
+  promtail:
+    profiles: ["observability"]
+    image: grafana/promtail:latest
+    container_name: cm-pm-promtail
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    networks:
+      - pm-tool
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  pm-tool:
+    name: cm-pm-tool

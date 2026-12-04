@@ -1,0 +1,400 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Tasks, stages, and labels
+  version: 0.1.0
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/stages:
+    get:
+      summary: List stages (Kanban columns)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Stages ordered by position
+        "404":
+          description: PROJECT_NOT_FOUND
+    post:
+      summary: Create a stage (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                isDoneColumn: { type: boolean }
+      responses:
+        "201":
+          description: Created
+        "403":
+          description: AUTH_FORBIDDEN
+  /api/v1/orgs/{orgId}/projects/{projectId}/stages/reorder:
+    post:
+      summary: Reorder columns (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderedIds]
+              properties:
+                orderedIds:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Lists in new order
+        "400":
+          description: STAGE_REORDER_MISMATCH
+  /api/v1/orgs/{orgId}/projects/{projectId}/stages/{stageId}:
+    patch:
+      summary: Rename a list or set isDoneColumn (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: stageId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated
+        "404":
+          description: STAGE_NOT_FOUND
+    delete:
+      summary: Delete an empty list (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: stageId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+        "409":
+          description: STAGE_NOT_EMPTY or STAGE_LAST_REMAINING
+  /api/v1/orgs/{orgId}/projects/{projectId}/board:
+    get:
+      summary: Board payload (lists with tasks and labels)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: >
+            Lists with tasks ordered by position, plus project labels.
+            Each task includes number, startDate, dueDate, commentCount,
+            and loggedSeconds (sum of completed time_entries only; running
+            timers with null duration are excluded). Aggregates are scoped
+            to the request orgId+projectId.
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks:
+    get:
+      summary: List tasks in the project
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Tasks
+    post:
+      summary: Create a task (admin, manager, or member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, stageId]
+              properties:
+                title: { type: string }
+                stageId: { type: string, format: uuid }
+                description: { type: string }
+                parentTaskId: { type: string, format: uuid }
+                assigneeUserIds:
+                  type: array
+                  maxItems: 25
+                  items: { type: string, format: uuid }
+                dueDate: { type: string, description: YYYY-MM-DD calendar date }
+                priority: { type: string, enum: [none, low, medium, high, urgent] }
+                labelIds:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Created; publishes task_updated and task_assigned once per assignee
+        "400":
+          description: TASK_NESTING_NOT_ALLOWED
+        "403":
+          description: AUTH_FORBIDDEN or TASK_ASSIGNEE_NOT_ALLOWED
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}:
+    get:
+      summary: Get one task
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Task
+        "404":
+          description: TASK_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/history:
+    get:
+      summary: Task history from audit_logs (hybrid metadata; no description or comment bodies)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Newest-first history; support_access rows are omitted (task_id null)
+        "404":
+          description: TASK_NOT_FOUND or PROJECT_NOT_FOUND
+    patch:
+      summary: Edit a task (admin, manager, member, or owning client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                assigneeUserIds:
+                  type: array
+                  maxItems: 25
+                  items: { type: string, format: uuid }
+                dueDate: { type: string, description: YYYY-MM-DD calendar date }
+                startDate: { type: string, description: YYYY-MM-DD calendar date }
+                priority: { type: string, enum: [none, low, medium, high, urgent] }
+                labelIds:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated
+    delete:
+      summary: Soft-delete a task
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Soft-deleted
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/move:
+    post:
+      summary: Reorder within a list or move between lists
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stageId, index]
+              properties:
+                stageId: { type: string, format: uuid }
+                index: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Moved; compact-rewrites positions; sets completedAt when dest isDoneColumn
+  /api/v1/orgs/{orgId}/projects/{projectId}/labels:
+    get:
+      summary: List project labels
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Labels
+    post:
+      summary: Create a project label
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                color: { type: string }
+      responses:
+        "201":
+          description: Created
+  /api/v1/orgs/{orgId}/projects/{projectId}/labels/{labelId}:
+    delete:
+      summary: Delete a project label (admin|manager). Removes task_labels rows for it.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: labelId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted. data.removedFromTaskCount is how many live tasks lost the label.
+        "403":
+          description: Caller is not admin or manager
+        "404":
+          description: LABEL_NOT_FOUND when the id is outside this org and project
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

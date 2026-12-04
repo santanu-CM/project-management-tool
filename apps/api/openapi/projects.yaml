@@ -1,0 +1,165 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Projects and project members
+  version: 0.1.0
+paths:
+  /api/v1/orgs/{orgId}/projects:
+    get:
+      summary: List projects in the org
+      description: Admin/manager see all non-deleted org projects. Member/client see only projects they belong to.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project list
+        "403":
+          description: ORG_ACCESS_DENIED or ORG_ID_MISMATCH
+    post:
+      summary: Create a project (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                orgId: { type: string, format: uuid, description: Ignored; path orgId wins }
+      responses:
+        "201":
+          description: Project created; creator added as project member
+        "403":
+          description: AUTH_FORBIDDEN
+  /api/v1/orgs/{orgId}/projects/{projectId}:
+    get:
+      summary: Get one project
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project
+        "404":
+          description: PROJECT_NOT_FOUND
+    patch:
+      summary: Edit project name/description (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                orgId: { type: string, format: uuid, description: Ignored }
+      responses:
+        "200":
+          description: Updated project
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/members:
+    get:
+      summary: List project members
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Members
+        "404":
+          description: PROJECT_NOT_FOUND
+    post:
+      summary: Add an existing org member to the project (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
+                orgId: { type: string, format: uuid, description: Ignored }
+      responses:
+        "201":
+          description: Member added; role copied from current org membership
+        "403":
+          description: AUTH_FORBIDDEN or USER_NOT_ORG_MEMBER
+        "409":
+          description: PROJECT_MEMBER_EXISTS
+  /api/v1/orgs/{orgId}/projects/{projectId}/members/{userId}:
+    delete:
+      summary: Remove a project member (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Removed
+        "404":
+          description: PROJECT_NOT_FOUND or PROJECT_MEMBER_NOT_FOUND
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

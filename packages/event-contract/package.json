@@ -1,0 +1,11 @@
+{
+  "name": "@codersmind/event-contract",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./never-broadcast.json": "./never-broadcast.json"
+  }
+}

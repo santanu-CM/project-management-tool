@@ -1,0 +1,6 @@
+Subject: You've been assigned to {{.Title}}
+
+You've been assigned to "{{.Title}}" in {{.ProjectName}}.
+
+Open the task:
+{{.TaskURL}}

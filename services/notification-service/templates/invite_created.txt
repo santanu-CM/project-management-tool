@@ -1,0 +1,8 @@
+Subject: You are invited to {{.OrgName}} on CodersMind PM Tool
+
+You have been invited to join {{.OrgName}} as {{.Role}}.
+
+Open this link to set your password and join:
+{{.InviteURL}}
+
+This invite expires at {{.ExpiresAt}}.

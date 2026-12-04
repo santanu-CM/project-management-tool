@@ -1,0 +1,175 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Time tracking
+  version: 0.1.0
+paths:
+  /api/v1/orgs/{orgId}/timer:
+    get:
+      summary: Get the caller's running timer in this org (null if none)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "{ timer } - running entry or null"
+  /api/v1/orgs/{orgId}/timer/stop:
+    post:
+      summary: Stop the caller's running timer (admin, manager, member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Completed time entry (durationSeconds derived, 0 allowed)
+        "403":
+          description: AUTH_FORBIDDEN
+        "409":
+          description: TIME_TIMER_NOT_RUNNING
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/timer/start:
+    post:
+      summary: Start a timer on a task (admin, manager, member). One running timer per org+user.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                billable: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Running time entry
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+        "409":
+          description: TIME_TIMER_ALREADY_RUNNING
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/time-entries:
+    get:
+      summary: List time entries on a visible task (everyone's entries, newest first)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Time entries for the task
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+    post:
+      summary: Create a manual time entry (admin, manager, member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startedAt, endedAt]
+              properties:
+                startedAt: { type: string, format: date-time }
+                endedAt: { type: string, format: date-time }
+                billable: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Created; durationSeconds derived from the range
+        "400":
+          description: TIME_ENTRY_INVALID_RANGE (end must be after start)
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/time-entries/{entryId}:
+    delete:
+      summary: Delete a time entry (own, or org admin/manager any on the project)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: entryId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND, TASK_NOT_FOUND, or TIME_ENTRY_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/time-entries:
+    get:
+      summary: List time entries for a visible project (optional userId filter)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: userId
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Time entries for the project
+        "404":
+          description: PROJECT_NOT_FOUND

@@ -1,0 +1,6 @@
+Subject: {{if eq .Reason "subscription"}}{{.AuthorName}} posted in {{.DiscussionTitle}}{{else}}{{.AuthorName}} mentioned you in {{.DiscussionTitle}}{{end}}
+
+{{if eq .Reason "subscription"}}{{.AuthorName}} posted in "{{.DiscussionTitle}}" ({{.ProjectName}}).{{else}}{{.AuthorName}} mentioned you in "{{.DiscussionTitle}}" ({{.ProjectName}}).{{end}}
+
+Open the discussion:
+{{.DiscussionURL}}

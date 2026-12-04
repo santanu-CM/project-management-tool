@@ -1,0 +1,128 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Task comments
+  version: 0.1.0
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/comments:
+    get:
+      summary: List comments on a task (oldest first)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Comments for the task
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+    post:
+      summary: Create a comment (admin, manager, member, or client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000 }
+      responses:
+        "201":
+          description: Created; publishes comment_added (SSE, no email)
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND or TASK_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/comments/{commentId}:
+    patch:
+      summary: Edit a comment (author, or org admin/manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: commentId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000 }
+                attachmentIds:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                  description: Optional additional uploads to link (uploader-owned, comment_id null)
+      responses:
+        "200":
+          description: Updated
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: COMMENT_NOT_FOUND
+    delete:
+      summary: Delete a comment (author, or org admin/manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: commentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: COMMENT_NOT_FOUND

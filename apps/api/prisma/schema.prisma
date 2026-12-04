@@ -1,0 +1,950 @@
+// CodersMind PM Tool - Node API owns this schema (Prisma).
+// search_vector (tsvector) is added in SQL migrations as a generated column
+// (init, then tag-stripped description in 20260916153000) and is intentionally
+// omitted here so Prisma does not try to write it.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrgRole {
+  admin
+  manager
+  member
+  client
+}
+
+enum InviteStatus {
+  pending
+  accepted
+  expired
+  revoked
+}
+
+enum ImportBatchStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+enum ImportRowStatus {
+  imported
+  skipped
+  failed
+}
+
+enum TaskPriority {
+  none
+  low
+  medium
+  high
+  urgent
+}
+
+enum DependencyType {
+  finish_to_start
+}
+
+enum ProofApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum ProofAnnotationKind {
+  pin
+  rect
+}
+
+enum TimeEntrySource {
+  timer
+  manual
+  import
+}
+
+enum NotificationType {
+  task_assigned
+  comment_added
+  due_date
+  mention
+  discussion_message
+}
+
+enum DiscussionVisibility {
+  public
+  private
+}
+
+enum DiscussionReactionType {
+  thumbs_up
+  heart
+  laugh
+  celebrate
+  eyes
+  check
+}
+
+model Organization {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  slug      String    @unique
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  members            OrgMember[]
+  invites            Invite[]
+  projects           Project[]
+  projectCategories  ProjectCategory[]
+  projectStatuses    ProjectStatus[]
+  labels             Label[]
+  importBatches      ImportBatch[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  discussions            Discussion[]
+  discussionCategories   DiscussionCategory[]
+  discussionSubscribers  DiscussionSubscriber[]
+  discussionParticipants DiscussionParticipant[]
+  stages                 Stage[]
+  taskLists              TaskList[]
+  tasks                  Task[]
+  taskComments           TaskComment[]
+  taskAttachments        TaskAttachment[]
+  timeEntries            TimeEntry[]
+  taskDependencies       TaskDependency[]
+  proofAnnotations       ProofAnnotation[]
+  projectMembers         ProjectMember[]
+  discussionMessages     DiscussionMessage[]
+  discussionMessageReactions DiscussionMessageReaction[]
+  discussionMessageAttachments DiscussionMessageAttachment[]
+  discussionProofAnnotations   DiscussionProofAnnotation[]
+  importBatchRows        ImportBatchRow[]
+  taskLabels             TaskLabel[]
+  taskAssignees          TaskAssignee[]
+  projectDailyStats      ProjectDailyStat[]
+
+  @@map("organizations")
+}
+
+model User {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String
+  name         String
+  passwordHash String?   @map("password_hash")
+  timezone     String    @default("UTC")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  orgMembers         OrgMember[]
+  platformSuperAdmin PlatformSuperAdmin?
+  refreshTokens      RefreshToken[]
+  passwordResets     PasswordResetToken[]
+  invitesSent        Invite[]             @relation("InvitedBy")
+  projectMemberships ProjectMember[]
+  managedProjects      Project[]       @relation("ProjectManager")
+  createdTasks         Task[]          @relation("TaskCreator")
+  taskAssignments      TaskAssignee[]  @relation("TaskAssigneeUser")
+  taskAssignmentsMade  TaskAssignee[]  @relation("TaskAssigneeAssignedBy")
+  comments             TaskComment[]
+  attachments          TaskAttachment[]
+  proofApprovalDecisions TaskAttachment[] @relation("TaskAttachmentApprovalDecider")
+  timeEntries          TimeEntry[]
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+  discussionMessages     DiscussionMessage[]
+  discussionsCreated     Discussion[]          @relation("DiscussionCreator")
+  discussionSubscriptions DiscussionSubscriber[]
+  discussionParticipations DiscussionParticipant[]
+  discussionMessageReactions DiscussionMessageReaction[]
+  discussionMessageAttachments DiscussionMessageAttachment[]
+  discussionAttachmentsApprovalDecided DiscussionMessageAttachment[] @relation("DiscussionAttachmentApprovalDecider")
+  discussionProofAnnotations DiscussionProofAnnotation[] @relation("DiscussionProofAnnotationAuthor")
+  discussionProofAnnotationsResolved DiscussionProofAnnotation[] @relation("DiscussionProofAnnotationResolver")
+  proofAnnotations       ProofAnnotation[] @relation("ProofAnnotationAuthor")
+  proofAnnotationsResolved ProofAnnotation[] @relation("ProofAnnotationResolver")
+  importBatches          ImportBatch[]
+
+  @@map("users")
+}
+
+model PlatformSuperAdmin {
+  userId    String   @id @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("platform_super_admins")
+}
+
+model OrgMember {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  role       OrgRole
+  disabledAt DateTime? @map("disabled_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+  @@index([userId])
+  @@map("org_members")
+}
+
+model Invite {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String       @map("org_id") @db.Uuid
+  email           String
+  role            OrgRole
+  tokenHash       String       @map("token_hash")
+  expiresAt       DateTime     @map("expires_at") @db.Timestamptz(6)
+  status          InviteStatus @default(pending)
+  invitedByUserId String       @map("invited_by_user_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy User         @relation("InvitedBy", fields: [invitedByUserId], references: [id])
+
+  @@index([orgId, email])
+  @@index([tokenHash])
+  @@map("invites")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@map("password_reset_tokens")
+}
+
+model Project {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  name           String
+  description    String    @default("")
+  managerUserId  String?   @map("manager_user_id") @db.Uuid
+  categoryId     String?   @map("category_id") @db.Uuid
+  statusId       String?   @map("status_id") @db.Uuid
+  startDate      DateTime? @map("start_date") @db.Date
+  endDate        DateTime? @map("end_date") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  org             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  manager         User?            @relation("ProjectManager", fields: [managerUserId], references: [id], onDelete: SetNull)
+  category        ProjectCategory? @relation(fields: [categoryId, orgId], references: [id, orgId], onDelete: SetNull)
+  status          ProjectStatus?   @relation(fields: [statusId, orgId], references: [id, orgId], onDelete: SetNull)
+  members         ProjectMember[]
+  stages          Stage[]
+  taskLists       TaskList[]
+  tasks           Task[]
+  labels                Label[]
+  discussions           Discussion[]
+  discussionCategories  DiscussionCategory[]
+  timeEntries           TimeEntry[]
+  taskAttachments       TaskAttachment[]
+  discussionMessageAttachments DiscussionMessageAttachment[]
+  importBatches         ImportBatch[]
+  dailyStats            ProjectDailyStat[]
+
+  @@unique([id, orgId])
+  @@index([orgId])
+  @@index([orgId, managerUserId])
+  @@index([orgId, categoryId])
+  @@index([orgId, statusId])
+  @@map("projects")
+}
+
+/// Daily burnup snapshot (forward-looking only; no audit backfill).
+model ProjectDailyStat {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  statDate       DateTime @map("stat_date") @db.Date
+  totalTasks     Int      @map("total_tasks")
+  completedTasks Int      @map("completed_tasks")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+
+  @@unique([projectId, statDate])
+  @@index([orgId, projectId, statDate])
+  @@map("project_daily_stats")
+}
+
+/// Org-scoped project taxonomy (not task Labels). Shared across projects in a tenant.
+model ProjectCategory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  name      String
+  color     String   @default("#185ae8")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@unique([id, orgId])
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("project_categories")
+}
+
+/// Org-scoped project lifecycle status (Active / On Hold / Completed).
+/// Distinct from Stage (task Kanban columns) - never conflate the two.
+model ProjectStatus {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  name      String
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@unique([id, orgId])
+  @@unique([orgId, name])
+  @@index([orgId, position])
+  @@map("project_statuses")
+}
+
+model ProjectMember {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      OrgRole
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([orgId, projectId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Stage {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  projectId    String   @map("project_id") @db.Uuid
+  name         String
+  position     Int
+  isDoneColumn Boolean  @default(false) @map("is_done_column")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  tasks   Task[]
+
+  @@unique([id, orgId])
+  @@index([orgId, projectId, position])
+  // Partial unique: one is_done_column=true per project - see migration
+  // 20260923180000_stages_one_done_column (Prisma cannot express WHERE clauses).
+  @@map("stages")
+}
+
+/// Named task grouping within a project (ProofHub-style todolist / container).
+model TaskList {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  tasks   Task[]
+
+  @@unique([id, orgId])
+  @@index([orgId, projectId, position])
+  @@map("task_lists")
+}
+
+model Task {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String       @map("org_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  stageId        String       @map("stage_id") @db.Uuid
+  taskListId     String       @map("task_list_id") @db.Uuid
+  parentTaskId   String?      @map("parent_task_id") @db.Uuid
+  number         Int
+  title          String
+  description    String       @default("")
+  priority        TaskPriority @default(none)
+  position        Int
+  createdByUserId String?      @map("created_by_user_id") @db.Uuid
+  dueDate         DateTime?    @map("due_date") @db.Date
+  startDate       DateTime?    @map("start_date") @db.Date
+  endDate         DateTime?    @map("end_date") @db.Date
+  completedAt     DateTime?    @map("completed_at") @db.Timestamptz(6)
+  importBatchId   String?      @map("import_batch_id") @db.Uuid
+  customFields    Json         @default("{}") @map("custom_fields")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  org          Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project      Project          @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  stage        Stage            @relation(fields: [stageId, orgId], references: [id, orgId])
+  taskList     TaskList         @relation(fields: [taskListId, orgId], references: [id, orgId])
+  parentTask   Task?            @relation("TaskHierarchy", fields: [parentTaskId, orgId], references: [id, orgId])
+  subtasks     Task[]           @relation("TaskHierarchy")
+  createdBy    User?            @relation("TaskCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  importBatch  ImportBatch?     @relation(fields: [importBatchId], references: [id])
+  comments     TaskComment[]
+  attachments  TaskAttachment[]
+  timeEntries  TimeEntry[]
+  labels       TaskLabel[]
+  assignees    TaskAssignee[]
+  auditLogs    AuditLog[]
+  predecessors TaskDependency[] @relation("DepSuccessor")
+  successors   TaskDependency[] @relation("DepPredecessor")
+
+  @@unique([id, orgId])
+  @@unique([orgId, number])
+  @@index([orgId, projectId, taskListId, stageId, position])
+  @@index([orgId, createdByUserId])
+  @@index([orgId, dueDate])
+  @@index([importBatchId])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  taskId           String   @map("task_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  assignedByUserId String?  @map("assigned_by_user_id") @db.Uuid
+  assignedAt       DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  task       Task         @relation(fields: [taskId, orgId], references: [id, orgId], onDelete: Cascade)
+  user       User         @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?        @relation("TaskAssigneeAssignedBy", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([taskId, userId])
+  @@index([orgId, userId])
+  @@index([orgId, taskId])
+  @@map("task_assignees")
+}
+
+model TaskDependency {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String         @map("org_id") @db.Uuid
+  predecessorId String         @map("predecessor_id") @db.Uuid
+  successorId   String         @map("successor_id") @db.Uuid
+  type          DependencyType @default(finish_to_start)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  predecessor Task         @relation("DepPredecessor", fields: [predecessorId, orgId], references: [id, orgId])
+  successor   Task         @relation("DepSuccessor", fields: [successorId, orgId], references: [id, orgId])
+
+  @@unique([predecessorId, successorId])
+  @@index([orgId])
+  @@map("task_dependencies")
+}
+
+model Label {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String
+  color     String   @default("#185ae8")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  tasks   TaskLabel[]
+
+  @@unique([projectId, name])
+  @@index([orgId, projectId])
+  @@map("labels")
+}
+
+model TaskLabel {
+  orgId     String   @map("org_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  labelId   String   @map("label_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  task  Task         @relation(fields: [taskId, orgId], references: [id, orgId], onDelete: Cascade)
+  label Label        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([orgId])
+  @@map("task_labels")
+}
+
+model TaskComment {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  task        Task             @relation(fields: [taskId, orgId], references: [id, orgId], onDelete: Cascade)
+  author      User             @relation(fields: [authorId], references: [id])
+  attachments TaskAttachment[]
+
+  @@index([orgId, taskId, createdAt])
+  @@map("task_comments")
+}
+
+/// What an upload is for. Set once at upload; never inferred from commentId.
+enum TaskAttachmentKind {
+  /// Task Files section upload, or a proof version of one.
+  file
+  /// Uploaded for a comment (a draft until linked). Never listed in Files.
+  comment
+}
+
+model TaskAttachment {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String              @map("org_id") @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  taskId           String              @map("task_id") @db.Uuid
+  uploadedByUserId String              @map("uploaded_by_user_id") @db.Uuid
+  r2Key            String              @map("r2_key")
+  originalFilename String              @map("original_filename")
+  contentType      String              @map("content_type")
+  byteSize         Int                 @map("byte_size")
+  version          Int                 @default(1)
+  approvalStatus   ProofApprovalStatus @default(pending) @map("approval_status")
+  proofRootId      String?             @map("proof_root_id") @db.Uuid
+  approvalDecidedByUserId String?      @map("approval_decided_by_user_id") @db.Uuid
+  approvalDecidedAt     DateTime?     @map("approval_decided_at") @db.Timestamptz(6)
+  commentId        String?             @map("comment_id") @db.Uuid
+  /// DB default is `file` only for rollout compatibility; code always sets it.
+  kind             TaskAttachmentKind  @default(file)
+  /// Last proof annotation number issued for this file; numbers are never reused.
+  annotationSeq    Int                 @default(0) @map("annotation_seq")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project     Project           @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  task        Task              @relation(fields: [taskId, orgId], references: [id, orgId], onDelete: Cascade)
+  uploadedBy  User              @relation(fields: [uploadedByUserId], references: [id])
+  approvalDecidedBy User?       @relation("TaskAttachmentApprovalDecider", fields: [approvalDecidedByUserId], references: [id], onDelete: Restrict)
+  comment     TaskComment?      @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  proofRoot   TaskAttachment?   @relation("ProofVersionFamily", fields: [proofRootId, orgId, projectId, taskId], references: [id, orgId, projectId, taskId], onDelete: Cascade)
+  proofVersions TaskAttachment[] @relation("ProofVersionFamily")
+  annotations ProofAnnotation[]
+
+  @@unique([id, orgId])
+  @@unique([id, orgId, projectId, taskId])
+  @@index([orgId, taskId])
+  @@index([orgId, commentId])
+  @@index([orgId, originalFilename])
+  @@index([orgId, proofRootId])
+  @@index([orgId, taskId, kind])
+  @@map("task_attachments")
+}
+
+/// Proofing. Coordinates are fractions (0–1) of the image's natural size
+/// (or of a PDF page). `projectId`/`taskId` are pinned to the attachment's own
+/// values by the composite FK. `number` is stable per attachment and never
+/// reused. CHECK constraints on geometry live in the migration SQL.
+model ProofAnnotation {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String              @map("org_id") @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  taskId           String              @map("task_id") @db.Uuid
+  attachmentId     String              @map("attachment_id") @db.Uuid
+  authorId         String              @map("author_id") @db.Uuid
+  number           Int
+  kind             ProofAnnotationKind @default(pin)
+  page             Int                 @default(1)
+  x                Float
+  y                Float
+  width            Float               @default(0)
+  height           Float               @default(0)
+  body             String
+  resolvedAt       DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  resolvedByUserId String?             @map("resolved_by_user_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org        Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  attachment TaskAttachment @relation(fields: [attachmentId, orgId, projectId, taskId], references: [id, orgId, projectId, taskId], onDelete: Cascade)
+  author     User           @relation("ProofAnnotationAuthor", fields: [authorId], references: [id])
+  resolvedBy User?          @relation("ProofAnnotationResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, attachmentId, number])
+  @@index([orgId, taskId])
+  @@map("proof_annotations")
+}
+
+model TimeEntry {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String          @map("org_id") @db.Uuid
+  projectId       String          @map("project_id") @db.Uuid
+  taskId          String          @map("task_id") @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  startedAt       DateTime        @map("started_at") @db.Timestamptz(6)
+  endedAt         DateTime?       @map("ended_at") @db.Timestamptz(6)
+  durationSeconds Int?            @map("duration_seconds")
+  billable        Boolean         @default(true)
+  source          TimeEntrySource @default(manual)
+  importBatchId   String?         @map("import_batch_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  task        Task         @relation(fields: [taskId, orgId], references: [id, orgId], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id])
+  importBatch ImportBatch? @relation(fields: [importBatchId], references: [id])
+
+  @@index([orgId, projectId, startedAt])
+  @@index([orgId, userId, startedAt])
+  @@index([orgId, taskId])
+  @@index([importBatchId])
+  @@map("time_entries")
+}
+
+model ImportBatch {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String            @map("org_id") @db.Uuid
+  projectId        String?           @map("project_id") @db.Uuid
+  uploadedByUserId String            @map("uploaded_by_user_id") @db.Uuid
+  source           String
+  status           ImportBatchStatus @default(pending)
+  fileReference    String            @map("file_reference")
+  summary          Json              @default("{}")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project     Project?         @relation(fields: [projectId, orgId], references: [id, orgId])
+  uploadedBy  User             @relation(fields: [uploadedByUserId], references: [id])
+  rows        ImportBatchRow[]
+  tasks       Task[]
+  timeEntries TimeEntry[]
+
+  @@unique([id, orgId])
+  @@index([orgId, status])
+  @@map("import_batches")
+}
+
+model ImportBatchRow {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId      String          @map("org_id") @db.Uuid
+  batchId    String          @map("batch_id") @db.Uuid
+  rowNumber  Int             @map("row_number")
+  status     ImportRowStatus
+  reason     String?
+  rawRowData Json            @map("raw_row_data")
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  batch ImportBatch  @relation(fields: [batchId, orgId], references: [id, orgId], onDelete: Cascade)
+
+  @@unique([batchId, rowNumber])
+  @@index([orgId, batchId])
+  @@map("import_batch_rows")
+}
+
+/// Project-scoped discussion taxonomy (Label-shaped; not org-wide ProjectCategory).
+model DiscussionCategory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String
+  color     String   @default("#185ae8")
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  discussions Discussion[]
+
+  @@unique([id, orgId])
+  @@unique([projectId, name])
+  @@index([orgId, projectId, position])
+  @@map("discussion_categories")
+}
+
+/// Topic lifecycle: Active (default) | Archived | Trashed (exclusive soft states).
+/// `updatedAt` is application-managed = last new message only; not Prisma @updatedAt.
+model Discussion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  title           String
+  visibility      DiscussionVisibility @default(public)
+  categoryId      String?   @map("category_id") @db.Uuid
+  createdByUserId String?   @map("created_by_user_id") @db.Uuid
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org       Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project   Project              @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  category  DiscussionCategory?  @relation(fields: [categoryId, orgId], references: [id, orgId], onDelete: SetNull)
+  createdBy   User?                  @relation("DiscussionCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  messages     DiscussionMessage[]
+  subscribers  DiscussionSubscriber[]
+  participants DiscussionParticipant[]
+  attachments  DiscussionMessageAttachment[]
+
+  @@unique([id, orgId])
+  @@index([orgId, projectId])
+  @@index([orgId, projectId, deletedAt, archivedAt, updatedAt])
+  @@index([orgId, categoryId])
+  @@map("discussions")
+}
+
+/// Explicit private-topic access. Ignored while visibility is public.
+/// Rows are retained after membership loss, trash, and a return to public.
+model DiscussionParticipant {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  discussionId String   @map("discussion_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  discussion Discussion   @relation(fields: [discussionId, orgId], references: [id, orgId], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([id, orgId])
+  @@unique([discussionId, userId])
+  @@index([orgId, discussionId])
+  @@index([orgId, userId])
+  @@map("discussion_participants")
+}
+
+/// Self-subscribe only. Creator + first posters auto-subscribed.
+model DiscussionSubscriber {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String   @map("org_id") @db.Uuid
+  discussionId String   @map("discussion_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  discussion Discussion   @relation(fields: [discussionId, orgId], references: [id, orgId], onDelete: Cascade)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([id, orgId])
+  @@unique([discussionId, userId])
+  @@index([orgId, discussionId])
+  @@index([orgId, userId])
+  @@map("discussion_subscribers")
+}
+
+/// One-level threads: a reply's parent is a top-level message in the same
+/// discussion + org (composite FK). Deleting a parent cascades to its replies.
+model DiscussionMessage {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String   @map("org_id") @db.Uuid
+  discussionId    String   @map("discussion_id") @db.Uuid
+  parentMessageId String?  @map("parent_message_id") @db.Uuid
+  authorId        String   @map("author_id") @db.Uuid
+  body            String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org        Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  discussion Discussion          @relation(fields: [discussionId, orgId], references: [id, orgId], onDelete: Cascade)
+  author     User                @relation(fields: [authorId], references: [id])
+  parent     DiscussionMessage?  @relation("DiscussionMessageReplies", fields: [parentMessageId, discussionId, orgId], references: [id, discussionId, orgId], onDelete: Cascade)
+  replies    DiscussionMessage[] @relation("DiscussionMessageReplies")
+  reactions  DiscussionMessageReaction[]
+  attachments DiscussionMessageAttachment[]
+
+  @@unique([id, orgId])
+  @@unique([id, discussionId, orgId])
+  @@index([orgId, discussionId, createdAt])
+  @@index([orgId, discussionId, parentMessageId, createdAt])
+  @@map("discussion_messages")
+}
+
+/// Rows are only inserted or deleted, never updated in place.
+model DiscussionMessageReaction {
+  id           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String                 @map("org_id") @db.Uuid
+  discussionId String                 @map("discussion_id") @db.Uuid
+  messageId    String                 @map("message_id") @db.Uuid
+  userId       String                 @map("user_id") @db.Uuid
+  type         DiscussionReactionType
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org     Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  message DiscussionMessage @relation(fields: [messageId, discussionId, orgId], references: [id, discussionId, orgId], onDelete: Cascade)
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, type])
+  @@index([orgId, messageId])
+  @@index([orgId, userId])
+  @@map("discussion_message_reactions")
+}
+
+/// Message files, with proof version fields on linked rows.
+model DiscussionMessageAttachment {
+  id                      String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                   String              @map("org_id") @db.Uuid
+  projectId               String              @map("project_id") @db.Uuid
+  discussionId            String              @map("discussion_id") @db.Uuid
+  messageId               String?             @map("message_id") @db.Uuid
+  uploadedByUserId        String              @map("uploaded_by_user_id") @db.Uuid
+  r2Key                   String              @map("r2_key")
+  originalFilename        String              @map("original_filename")
+  contentType             String              @map("content_type")
+  byteSize                Int                 @map("byte_size")
+  version                 Int                 @default(1)
+  approvalStatus          ProofApprovalStatus @default(pending) @map("approval_status")
+  proofRootId             String?             @map("proof_root_id") @db.Uuid
+  annotationSeq           Int                 @default(0) @map("annotation_seq")
+  approvalDecidedByUserId String?             @map("approval_decided_by_user_id") @db.Uuid
+  approvalDecidedAt       DateTime?           @map("approval_decided_at") @db.Timestamptz(6)
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org               Organization                @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project           Project                     @relation(fields: [projectId, orgId], references: [id, orgId], onDelete: Cascade)
+  discussion        Discussion                  @relation(fields: [discussionId, orgId], references: [id, orgId], onDelete: Cascade)
+  message           DiscussionMessage?          @relation(fields: [messageId, discussionId, orgId], references: [id, discussionId, orgId], onDelete: Cascade)
+  uploadedBy        User                        @relation(fields: [uploadedByUserId], references: [id])
+  approvalDecidedBy User?                       @relation("DiscussionAttachmentApprovalDecider", fields: [approvalDecidedByUserId], references: [id], onDelete: Restrict)
+  proofRoot         DiscussionMessageAttachment? @relation("DiscussionProofVersionFamily", fields: [proofRootId, orgId, projectId, discussionId], references: [id, orgId, projectId, discussionId], onDelete: Cascade)
+  proofVersions     DiscussionMessageAttachment[] @relation("DiscussionProofVersionFamily")
+  proofAnnotations  DiscussionProofAnnotation[]
+
+  @@unique([id, orgId])
+  @@unique([id, orgId, projectId, discussionId])
+  @@index([orgId, messageId])
+  @@index([orgId, discussionId, uploadedByUserId])
+  @@index([orgId, proofRootId])
+  @@map("discussion_message_attachments")
+}
+
+/// Pin/rect markup on discussion message attachments (not Task Files).
+model DiscussionProofAnnotation {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String              @map("org_id") @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  discussionId     String              @map("discussion_id") @db.Uuid
+  attachmentId     String              @map("attachment_id") @db.Uuid
+  authorId         String              @map("author_id") @db.Uuid
+  number           Int
+  kind             ProofAnnotationKind @default(pin)
+  page             Int                 @default(1)
+  x                Float
+  y                Float
+  width            Float               @default(0)
+  height           Float               @default(0)
+  body             String
+  resolvedAt       DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  resolvedByUserId String?             @map("resolved_by_user_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org        Organization              @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  attachment DiscussionMessageAttachment @relation(fields: [attachmentId, orgId, projectId, discussionId], references: [id, orgId, projectId, discussionId], onDelete: Cascade)
+  author     User                      @relation("DiscussionProofAnnotationAuthor", fields: [authorId], references: [id])
+  resolvedBy User?                     @relation("DiscussionProofAnnotationResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, attachmentId, number])
+  @@index([orgId, discussionId])
+  @@map("discussion_proof_annotations")
+}
+
+model Notification {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String           @map("org_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  payload   Json             @default("{}")
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, userId, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String?  @map("org_id") @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id") @db.Uuid
+  taskId       String?  @map("task_id") @db.Uuid
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org   Organization? @relation(fields: [orgId], references: [id])
+  actor User?         @relation(fields: [actorUserId], references: [id])
+  task  Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([orgId, taskId, createdAt])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}

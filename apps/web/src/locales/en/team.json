@@ -1,0 +1,70 @@
+{
+  "title": "Team",
+  "subtitle": "People in this organization, and invites that bring them in.",
+  "loading": "Loading the team…",
+  "loadError": "The team could not be loaded.",
+  "noOrgTitle": "No organization selected",
+  "noOrgBody": "Choose an organization to manage team members.",
+  "tabs": {
+    "members": "Members",
+    "invites": "Invites",
+    "invite": "Invite"
+  },
+  "tabsNavLabel": "Team sections",
+  "membersTitle": "Members",
+  "membersEmpty": "No members in this organization yet.",
+  "membersSearch": "Search by name or email",
+  "invitesSearch": "Search by email",
+  "membersNoMatches": "No members match that search.",
+  "exportCsv": "Export CSV",
+  "paginationShowing": "Showing {{from}}–{{to}} of {{total}}",
+  "paginationPrevious": "Previous",
+  "paginationNext": "Next",
+  "memberStatus": {
+    "active": "Active",
+    "disabled": "Deactivated"
+  },
+  "deactivate": "Deactivate",
+  "reactivate": "Reactivate",
+  "deactivateConfirm": "Deactivate {{name}}? They will lose access to this organization until reactivated.",
+  "reactivateConfirm": "Reactivate {{name}}? They will regain access to this organization.",
+  "columns": {
+    "name": "Name",
+    "email": "Email",
+    "role": "Role",
+    "status": "Status",
+    "actions": "Actions",
+    "invitedBy": "Invited by",
+    "sent": "Sent",
+    "expires": "Expires"
+  },
+  "roles": {
+    "admin": "Admin",
+    "manager": "Manager",
+    "member": "Member",
+    "client": "Client"
+  },
+  "inviteStatus": {
+    "pending": "Pending",
+    "accepted": "Accepted",
+    "expired": "Expired",
+    "revoked": "Revoked"
+  },
+  "inviteFilters": {
+    "all": "All",
+    "pending": "Pending",
+    "accepted": "Accepted",
+    "expired": "Expired",
+    "revoked": "Revoked"
+  },
+  "invitesTitle": "Invites",
+  "invitesEmpty": "No invites match this filter.",
+  "invitesEmptyAll": "No invites have been sent yet.",
+  "invitesForbidden": "Only admins and managers can view invites.",
+  "inviteFormTitle": "Invite team member",
+  "inviteEmail": "Email",
+  "inviteRole": "Role",
+  "inviteSubmit": "Send invite",
+  "inviteSuccess": "Invite sent. They will receive an email with a setup link.",
+  "inviteHint": "Invites expire after a short window. The person sets their password from the link."
+}

@@ -1,0 +1,187 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Organizations and invites
+  version: 0.1.0
+paths:
+  /api/v1/orgs:
+    get:
+      summary: List organizations the caller belongs to
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Membership-scoped org list
+        "401":
+          description: AUTH_UNAUTHORIZED
+  /api/v1/orgs/{orgId}:
+    get:
+      summary: Get one organization (must be a member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Organization
+        "403":
+          description: ORG_ACCESS_DENIED or ORG_ID_MISMATCH
+  /api/v1/orgs/{orgId}/members:
+    get:
+      summary: List org members
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Members
+        "403":
+          description: ORG_ACCESS_DENIED or ORG_ID_MISMATCH
+  /api/v1/orgs/{orgId}/invites:
+    get:
+      summary: List invites (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Invites (no raw tokens)
+        "403":
+          description: AUTH_FORBIDDEN, ORG_ACCESS_DENIED, or ORG_ID_MISMATCH
+    post:
+      summary: Invite a user into this org (admin or manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, manager, member, client] }
+                orgId: { type: string, format: uuid, description: Ignored; path orgId wins }
+      responses:
+        "201":
+          description: Invite created; invite_created published to Redis
+        "403":
+          description: AUTH_FORBIDDEN or INVITE_ROLE_NOT_ALLOWED
+        "409":
+          description: ORG_MEMBER_EXISTS or INVITE_ALREADY_PENDING
+  /api/v1/platform/orgs:
+    post:
+      summary: Create an organization and invite its first admin (platform super-admin only)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug, adminEmail, adminName]
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                adminEmail: { type: string, format: email }
+                adminName: { type: string }
+      responses:
+        "201":
+          description: Org + pending admin invite (no raw token)
+        "403":
+          description: AUTH_FORBIDDEN
+        "409":
+          description: ORG_SLUG_TAKEN
+  /api/v1/support/orgs/{orgId}:
+    get:
+      summary: Support read of one org (platform super-admin + X-Support-Access)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Support-Access
+          required: true
+          schema: { type: string, enum: ["true"] }
+      responses:
+        "200":
+          description: Org (audit_logs support_access.org_viewed written first)
+        "403":
+          description: AUTH_FORBIDDEN or SUPPORT_ACCESS_REQUIRED
+  /api/v1/support/orgs/{orgId}/members:
+    get:
+      summary: Support read of org members
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Support-Access
+          required: true
+          schema: { type: string, enum: ["true"] }
+      responses:
+        "200":
+          description: Members
+        "403":
+          description: AUTH_FORBIDDEN or SUPPORT_ACCESS_REQUIRED
+  /api/v1/support/orgs/{orgId}/invites:
+    get:
+      summary: Support read of org invites (no raw tokens)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: orgId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-Support-Access
+          required: true
+          schema: { type: string, enum: ["true"] }
+      responses:
+        "200":
+          description: Invites
+        "403":
+          description: AUTH_FORBIDDEN or SUPPORT_ACCESS_REQUIRED
+  /api/v1/invites/accept:
+    post:
+      summary: Accept an invite and join the invite's organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, name, password]
+              properties:
+                token: { type: string }
+                name: { type: string }
+                password: { type: string, minLength: 10 }
+                orgId: { type: string, format: uuid, description: Ignored; invite.orgId wins }
+      responses:
+        "200":
+          description: User bound to invite.orgId
+        "400":
+          description: INVITE_TOKEN_INVALID, INVITE_EXPIRED, or INVITE_REVOKED
+        "409":
+          description: INVITE_ALREADY_ACCEPTED
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

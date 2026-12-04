@@ -1,0 +1,324 @@
+openapi: 3.0.3
+info:
+  title: CodersMind PM Tool API - Proofing (images, PDF, versions)
+  version: 0.3.0
+  description: >
+    Pin and rectangle annotations on Task Files-section images and PDFs.
+    Coordinates are normalized 0–1 relative to each page (x/y = top-left for
+    rect, point for pin) and rounded to 6 decimals. Images are single-page
+    (page defaults to 1); PDFs allow page 1…2000. Visibility follows tasks
+    (admin/manager all org projects; member/client need project membership;
+    otherwise PROJECT_NOT_FOUND). Comment attachments return PROOF_NOT_SUPPORTED.
+    No response includes the storage key. Changes publish
+    `proof_annotation_changed` (IDs only) to the realtime stream.
+paths:
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/proof:
+    get:
+      summary: Proof metadata, short-lived view URL, annotation count, caller permissions
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: Proof
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: "#/components/schemas/Proof" }
+        "400":
+          description: PROOF_NOT_SUPPORTED (comment attachment)
+        "404":
+          description: PROJECT_NOT_FOUND, TASK_NOT_FOUND or ATTACHMENT_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/annotations:
+    get:
+      summary: List annotations ordered by number (author and resolver included)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+        - in: query
+          name: cursor
+          description: Last annotation number from the previous page
+          schema: { type: integer, minimum: 0 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        "200":
+          description: "{ annotations: Annotation[], nextCursor: integer | null }"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      annotations:
+                        type: array
+                        items: { $ref: "#/components/schemas/Annotation" }
+                      nextCursor: { type: integer, nullable: true }
+        "400":
+          description: PROOF_NOT_SUPPORTED or VALIDATION_ERROR
+        "404":
+          description: PROJECT_NOT_FOUND, TASK_NOT_FOUND or ATTACHMENT_NOT_FOUND
+    post:
+      summary: Create a pin or rectangle annotation (admin, manager, member, client)
+      description: >
+        Numbers come from a per-file counter (task_attachments.annotation_seq,
+        incremented under the attachment row lock) and are never reused, even
+        after delete.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, x, y, body]
+              properties:
+                kind: { type: string, enum: [pin, rect] }
+                page: { type: integer, minimum: 1, default: 1, description: Must be 1 for images }
+                x: { type: number, minimum: 0, maximum: 1 }
+                y: { type: number, minimum: 0, maximum: 1 }
+                width: { type: number, description: "pin: omit or 0; rect: > 0 and x + width <= 1" }
+                height: { type: number, description: "pin: omit or 0; rect: > 0 and y + height <= 1" }
+                body: { type: string, minLength: 1, maxLength: 5000 }
+      responses:
+        "201":
+          description: Created annotation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: "#/components/schemas/Annotation" }
+        "400":
+          description: PROOF_ANNOTATION_INVALID, PROOF_NOT_SUPPORTED or VALIDATION_ERROR
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROJECT_NOT_FOUND, TASK_NOT_FOUND or ATTACHMENT_NOT_FOUND
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/annotations/{annotationId}:
+    patch:
+      summary: Edit body (author only) and/or resolve/reopen (author, admin, manager, member)
+      description: >
+        At least one of body/resolved is required. Unchanged values are a no-op
+        (no audit, no event). Geometry cannot be changed.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+        - $ref: "#/components/parameters/annotationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                body: { type: string, minLength: 1, maxLength: 5000 }
+                resolved: { type: boolean }
+      responses:
+        "200":
+          description: Updated annotation
+        "400":
+          description: VALIDATION_ERROR or PROOF_NOT_SUPPORTED
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROOF_ANNOTATION_NOT_FOUND (or project/task/attachment not found)
+    delete:
+      summary: Delete annotation (author, admin, manager)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+        - $ref: "#/components/parameters/annotationId"
+      responses:
+        "200":
+          description: "{ id }"
+        "403":
+          description: AUTH_FORBIDDEN
+        "404":
+          description: PROOF_ANNOTATION_NOT_FOUND (or project/task/attachment not found)
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/approval:
+    put:
+      summary: Approve or reject the latest pending version (admin, manager, client)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [approved, rejected] }
+      responses:
+        "200":
+          description: Updated attachment row for this version
+        "403":
+          description: AUTH_FORBIDDEN
+        "409":
+          description: PROOF_VERSION_NOT_LATEST, PROOF_APPROVAL_INVALID
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/versions/uploads:
+    post:
+      summary: Presign PUT for a new version of a Task File (admin, manager, member)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [filename, contentType, byteSize]
+              properties:
+                filename: { type: string }
+                contentType: { type: string }
+                byteSize: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: "{ attachmentId, uploadUrl, requiredHeaders, expiresAt }"
+        "403":
+          description: AUTH_FORBIDDEN
+        "409":
+          description: PROOF_VERSION_NOT_LATEST
+  /api/v1/orgs/{orgId}/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/versions:
+    post:
+      summary: Complete a new version upload (from latest version only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/orgId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/taskId"
+        - $ref: "#/components/parameters/attachmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [attachmentId, filename, contentType, byteSize]
+              properties:
+                attachmentId: { type: string, format: uuid }
+                filename: { type: string }
+                contentType: { type: string }
+                byteSize: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: New version row
+        "403":
+          description: AUTH_FORBIDDEN
+        "409":
+          description: PROOF_VERSION_NOT_LATEST
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    orgId: { in: path, name: orgId, required: true, schema: { type: string, format: uuid } }
+    projectId: { in: path, name: projectId, required: true, schema: { type: string, format: uuid } }
+    taskId: { in: path, name: taskId, required: true, schema: { type: string, format: uuid } }
+    attachmentId: { in: path, name: attachmentId, required: true, schema: { type: string, format: uuid } }
+    annotationId: { in: path, name: annotationId, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    UserRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    Annotation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        attachmentId: { type: string, format: uuid }
+        number: { type: integer, minimum: 1 }
+        kind: { type: string, enum: [pin, rect] }
+        page: { type: integer }
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
+        body: { type: string }
+        author: { $ref: "#/components/schemas/UserRef" }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Proof:
+      type: object
+      properties:
+        proofRootId: { type: string, format: uuid }
+        isLatest: { type: boolean }
+        attachment:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            projectId: { type: string, format: uuid }
+            taskId: { type: string, format: uuid }
+            uploadedByUserId: { type: string, format: uuid }
+            originalFilename: { type: string }
+            contentType: { type: string }
+            byteSize: { type: integer }
+            version: { type: integer }
+            approvalStatus: { type: string, enum: [pending, approved, rejected] }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+        versions:
+          type: array
+          description: All versions in this Task File family, oldest first
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              version: { type: integer }
+              approvalStatus: { type: string }
+              createdAt: { type: string, format: date-time }
+        viewUrl:
+          type: object
+          properties:
+            url: { type: string, description: Presigned GET (short-lived) }
+            expiresAt: { type: string, format: date-time }
+        annotationCount: { type: integer }
+        permissions:
+          type: object
+          properties:
+            canAnnotate: { type: boolean }
+            canModerate: { type: boolean, description: Delete any annotation }
+            canResolveAny: { type: boolean, description: Resolve/reopen any annotation }
+            canApprove: { type: boolean, description: Approve/reject when latest and pending }
+            canUploadVersion: { type: boolean, description: Upload a new version from latest }
